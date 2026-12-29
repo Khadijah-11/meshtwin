@@ -50,29 +50,6 @@ What we learned by testing it further (`ml/evaluate.py`):
 
 The firmware logic, compiled on a PC, gives the same answer as Python on all 2,664 rows of the test recordings.
 
-## Try it
-
-**Dashboard.** Open `dashboard/index.html` in Chrome or Edge. Without a board it runs the same model in the browser. The interface is in French.
-
-**With an ESP32.**
-1. Open `firmware/MeshTwin_Cage_ESP32/MeshTwin_Cage_ESP32.ino` in the Arduino IDE, choose *ESP32 Dev Module* and upload.
-2. Close the Serial Monitor, open the dashboard and click **Connecter l'ESP32 (USB)**.
-3. Click **Auto-test ESP**. The log should show 40/40.
-
-The last live run on a board was the hackathon version. This tidied sketch has only been checked on a PC, so if it does not compile or the auto-test does not show 40/40, please open an issue.
-
-Phones can join the `MeshTwin` Wi-Fi and open `http://192.168.4.1`. If Wi-Fi makes the board reset, run `python tools/phone_server.py` and use the laptop's hotspot.
-
-**Rebuild the data and the model.**
-```
-pip install -r requirements.txt
-python ml/generate_dataset.py
-python ml/train_model.py
-python ml/build_test_sets.py
-python ml/evaluate.py
-python -m pytest tests
-```
-
 ## What is in the repo
 
 | Folder | Content |
@@ -93,7 +70,7 @@ python -m pytest tests
 
 ## Credits
 
-Made by team AquaNexus. Embedded system (ESP32), data and AI model: [Khadija](https://github.com/Khadijah-11). The equations and values come from the papers listed in [docs/SOURCES.md](docs/SOURCES.md).
+Made by team AquaNexus. Embedded system (ESP32), data and AI model: [Khadija](https://github.com/Khadijah-11).
 
 ## License
 
