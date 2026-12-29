@@ -1,0 +1,1325 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MeshTwin Cage – jumeau numérique en direct</title>
+    <link rel="icon" type="image/png" href="logo.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="model.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>
+          <img src="logo.png" style="height: 28px; vertical-align: middle; margin-right: 8px" />MeshTwin Cage
+          · Jumeau numérique en direct
+        </h1>
+        <div class="sub">
+          Physique de la cage issue de la recherche → capteurs virtuels → IA sur l’ESP32 → ce tableau de bord,
+          en temps réel
+        </div>
+      </div>
+      <div class="grow"></div>
+      <span id="modePill" class="pill">Mode démonstration</span>
+      <button id="btnConnect" class="primary">Connecter l’ESP32 (USB)</button>
+      <button id="btnTest" class="small" disabled>Auto-test ESP</button>
+      <button
+        id="btnCage"
+        class="small"
+        disabled
+        title="Basculer entre le modèle Blender et la cage intégrée"
+      >
+        Afficher la cage intégrée
+      </button>
+      <label class="small note" style="display: flex; align-items: center; gap: 4px"
+        >Charger un modèle Blender
+        <input id="glbFile" type="file" accept=".glb,.gltf" style="width: 170px; font-size: 11px"
+      /></label>
+    </header>
+    <main>
+      <!-- LEFT: physical world -->
+      <section class="col">
+        <div class="card">
+          <h2>Scénarios</h2>
+          <div class="scen" id="scen"></div>
+          <div class="note" style="margin-top: 6px">
+            Chaque scénario ne change que le monde physique. Les capteurs et l’IA réagissent seuls.
+          </div>
+        </div>
+        <div class="card">
+          <h2>Monde physique (réalité)</h2>
+          <div id="phys"></div>
+          <div class="row">
+            <label><input type="checkbox" id="tide" checked /> Cycle de marée (M2, 12,42 h)</label>
+          </div>
+          <div class="row">
+            <label
+              ><input type="checkbox" id="feed" /> Nourrissage en cours (+47 % de consommation d’O₂)</label
+            >
+          </div>
+          <div class="row">
+            <label><input type="checkbox" id="grow" /> Le colmatage augmente avec le temps</label>
+          </div>
+          <div class="ctl">
+            <div class="top"><span>Vitesse de simulation</span><span id="spdv"></span></div>
+            <input type="range" id="spd" min="0" max="4" step="1" value="3" />
+          </div>
+        </div>
+      </section>
+
+      <!-- CENTER: 3D + charts -->
+      <section class="col">
+        <div id="view"><div id="overlay">Glisser pour tourner · molette pour zoomer</div></div>
+        <div class="card">
+          <h2>Télémétrie en direct (ce que l’ESP32 reçoit et répond)</h2>
+          <div class="legend">
+            <span><i style="background: #38bdf8"></i>V_out (m/s)</span
+            ><span><i style="background: #f472b6"></i>V_in (m/s)</span
+            ><span><i style="background: #facc15"></i>perte de débit (0–1)</span>
+          </div>
+          <canvas class="chart" id="c1"></canvas>
+          <div class="legend">
+            <span><i style="background: #22c55e"></i>O₂ dans la cage (% sat)</span
+            ><span><i style="background: #94a3b8"></i>O₂ extérieur (% sat)</span
+            ><span><i style="background: #ef4444"></i>seuils 45 % / 70 %</span>
+          </div>
+          <canvas class="chart" id="c2"></canvas>
+          <div class="legend"><span>État IA dans le temps (chaque bloc = une réponse de l’ESP32)</span></div>
+          <div id="timeline"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: sensors + AI -->
+      <section class="col">
+        <div class="card">
+          <h2>Résultat de l’IA</h2>
+          <div id="stateCard" class="stateCard s-ok">
+            <div class="name" id="stName">—</div>
+            <div class="meta" id="stMeta">en attente…</div>
+          </div>
+          <div class="kv" style="margin-top: 8px">
+            <span>Confiance (pureté de la feuille)</span><b id="kvConf">—</b>
+            <span>Temps de calcul sur la puce</span><b id="kvUs">—</b> <span>Perte de débit mémorisée</span
+            ><b id="kvLoss">—</b> <span>Saturation en O₂</span><b id="kvSat">—</b> <span>Aller-retour</span
+            ><b id="kvRtt">—</b>
+          </div>
+          <div class="note" id="truthLine" style="margin-top: 6px"></div>
+        </div>
+        <div class="card">
+          <h2>Capteurs virtuels (envoyés à l’ESP32 toutes les 0,5 s)</h2>
+          <div id="sensors"></div>
+          <div class="row">
+            <button class="small" id="btnCal">Calibrer filet propre (r₀)</button
+            ><span class="note" id="r0v"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Rejeu du jeu de données (tester l’ESP32 sur les données de recherche)</h2>
+          <div class="note">
+            Chargez <b>esp_test_set.csv</b> ou <b>esp_demo_short.csv</b>. Chaque ligne est envoyée à l’IA et
+            sa réponse est comparée à l’état réel.
+          </div>
+          <div class="row">
+            <input id="rpFile" type="file" accept=".csv" style="font-size: 12px; width: 100%" />
+          </div>
+          <div class="row">
+            <label>Vitesse</label
+            ><select
+              id="rpRate"
+              style="
+                background: var(--panel2);
+                color: var(--txt);
+                border: 1px solid var(--line);
+                border-radius: 6px;
+              "
+            >
+              <option value="2">2 lignes/s</option>
+              <option value="5" selected>5 lignes/s</option>
+              <option value="20">20 lignes/s</option>
+              <option value="50">50 lignes/s</option>
+            </select>
+            <button class="small" id="rpStart" disabled>Démarrer</button
+            ><button class="small" id="rpStop" disabled>Pause</button>
+          </div>
+          <div class="kv" id="rpStats"><span>Lignes</span><b>—</b></div>
+          <table
+            id="rpTable"
+            style="width: 100%; font-size: 11px; margin-top: 6px; border-collapse: collapse"
+          ></table>
+        </div>
+        <div class="card">
+          <h2>Journal série</h2>
+          <div id="log"></div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module">
+      import * as THREE from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+      const STATES = MODEL.classes;
+      const FR = {
+        NORMAL: 'NORMAL',
+        FOULING_WARN: 'COLMATAGE – ALERTE',
+        FOULING_CRIT: 'COLMATAGE CRITIQUE',
+        LOW_DO: 'O₂ BAS',
+        HYPOXIA: 'HYPOXIE',
+        STRONG_CURRENT: 'COURANT FORT',
+        THERMAL_STRESS: 'STRESS THERMIQUE',
+        SENSOR_FAULT: 'CAPTEUR DÉFAILLANT',
+      };
+      const SEV = {
+        NORMAL: 'ok',
+        FOULING_WARN: 'warn',
+        LOW_DO: 'warn',
+        THERMAL_STRESS: 'warn',
+        FOULING_CRIT: 'crit',
+        HYPOXIA: 'crit',
+        STRONG_CURRENT: 'crit',
+        SENSOR_FAULT: 'fault',
+      };
+      const SEVCOL = { ok: '#22c55e', warn: '#f59e0b', crit: '#ef4444', fault: '#a855f7' };
+
+      // physics (same equations as ml/generate_dataset.py)
+      const D = 20,
+        H = 8,
+        VCAGE = Math.PI * (D / 2) ** 2 * H,
+        AFRONT = D * H,
+        ETA = 0.2,
+        VDIFF = 0.012;
+      const SMR_T = [10, 15, 20, 25],
+        SMR_V = [36, 65, 89, 91];
+      const cdLoland = (sn) => Math.min(0.04 + (-0.04 + 0.33 * sn + 6.54 * sn * sn - 4.88 * sn ** 3), 1.55);
+      const rLoland = (sn) => Math.min(1, Math.max(0.25, 1 - 0.46 * cdLoland(sn)));
+      function doSat(T, S) {
+        T = Math.min(40, Math.max(-2, T));
+        S = Math.min(45, Math.max(0, S));
+        const Ts = Math.log((298.15 - T) / (273.15 + T));
+        const ln =
+          2.00907 +
+          3.22014 * Ts +
+          4.0501 * Ts ** 2 +
+          4.94457 * Ts ** 3 -
+          0.256847 * Ts ** 4 +
+          3.88767 * Ts ** 5 +
+          S * (-6.24523e-3 - 7.37614e-3 * Ts - 1.0341e-2 * Ts ** 2 - 8.17083e-3 * Ts ** 3) -
+          4.88682e-7 * S * S;
+        return Math.exp(ln) * 1.42905;
+      }
+      function interp(x, xs, ys) {
+        if (x <= xs[0]) return ys[0];
+        for (let i = 1; i < xs.length; i++)
+          if (x <= xs[i]) return ys[i - 1] + ((ys[i] - ys[i - 1]) * (x - xs[i - 1])) / (xs[i] - xs[i - 1]);
+        return ys[ys.length - 1];
+      }
+      const mo2 = (T, fed) => interp(T, SMR_T, SMR_V) * 1.8 * (fed ? 1.47 : 1);
+      const gauss = () => {
+        let u = 0,
+          v = 0;
+        while (!u) u = Math.random();
+        while (!v) v = Math.random();
+        return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+      };
+
+      // physical controls: [key,label,min,max,step,default,unit,ref]
+      const PHYS = [
+        [
+          'cur',
+          'Vitesse du courant libre',
+          0,
+          1.0,
+          0.01,
+          0.18,
+          'm/s',
+          'côte d’Agadir / marée 0–0,3 m/s (Makridis 2017)',
+        ],
+        [
+          'foul',
+          'Colmatage du filet',
+          0,
+          100,
+          1,
+          0,
+          '%',
+          '→ la solidité monte à 0,80 si totalement colmaté (Liu 2025)',
+        ],
+        [
+          'sn0',
+          'Solidité du filet propre Sn₀',
+          0.13,
+          0.35,
+          0.01,
+          0.22,
+          '',
+          'NS 9415 ; filet à poissons Niño 2020 = 0,22',
+        ],
+        [
+          'dens',
+          'Densité d’élevage',
+          5,
+          25,
+          0.5,
+          12,
+          'kg/m³',
+          'bar commercial 10–15 (Makridis 2017), max 25 (Wen 2025)',
+        ],
+        ['temp', 'Température de la mer', 12, 30, 0.1, 19, '°C', 'Agadir 14,5–24,2 °C sur l’année'],
+        [
+          'sat',
+          'O₂ hors de la cage',
+          60,
+          105,
+          1,
+          96,
+          '% sat',
+          'l’eau d’upwelling est froide et pauvre en O₂ (Jamal 2025)',
+        ],
+        ['sal', 'Salinité', 34, 37.5, 0.1, 36.1, 'psu', 'Cape Ghir 35.8–36.5 (Jamal 2025)'],
+        ['ph', 'pH extérieur', 7.7, 8.2, 0.01, 8.05, '', 'upwelling 7,85–7,95, normal ~8,05 (Jamal 2025)'],
+      ];
+      let READY = false;
+      const P = {};
+      const physEl = document.getElementById('phys');
+      for (const [k, l, mi, ma, st, d, u, ref] of PHYS) {
+        P[k] = d;
+        const div = document.createElement('div');
+        div.className = 'ctl';
+        div.innerHTML = `<div class="top"><span>${l}</span><span id="pv_${k}"></span></div><input type="range" id="p_${k}" min="${mi}" max="${ma}" step="${st}" value="${d}"><div class="ref">${ref}</div>`;
+        physEl.appendChild(div);
+        const inp = div.querySelector('input');
+        const show = () => {
+          P[k] = +inp.value;
+          document.getElementById('pv_' + k).textContent =
+            (+inp.value).toFixed(st < 0.1 ? 2 : st < 1 ? 1 : 0) + ' ' + u;
+          if (k === 'sn0' && READY) autoR0();
+        };
+        inp.addEventListener('input', show);
+        show();
+      }
+      function setP(k, v) {
+        const inp = document.getElementById('p_' + k);
+        inp.value = v;
+        inp.dispatchEvent(new Event('input'));
+      }
+
+      const SCEN = {
+        'Propre et calme': {
+          cur: 0.18,
+          foul: 0,
+          dens: 12,
+          temp: 19,
+          sat: 96,
+          sal: 36.1,
+          ph: 8.05,
+          faults: {},
+        },
+        'Filet colmaté': { cur: 0.2, foul: 45, dens: 12, temp: 19.5, sat: 96, ph: 8.05, faults: {} },
+        'Colmatage sévère': { cur: 0.2, foul: 85, dens: 12, temp: 20, sat: 96, ph: 8.05, faults: {} },
+        'Étale (courant nul)': {
+          cur: 0.02,
+          foul: 15,
+          dens: 22,
+          temp: 22,
+          sat: 93,
+          ph: 8.05,
+          faults: {},
+          tide: false,
+        },
+        Upwelling: { cur: 0.12, foul: 10, dens: 15, temp: 15.5, sat: 72, sal: 35.8, ph: 7.88, faults: {} },
+        'Vague de chaleur': { cur: 0.1, foul: 10, dens: 12, temp: 27.5, sat: 92, ph: 8.02, faults: {} },
+        'Courant de tempête': {
+          cur: 0.85,
+          foul: 10,
+          dens: 12,
+          temp: 18,
+          sat: 98,
+          ph: 8.05,
+          faults: {},
+          tide: false,
+        },
+        'Capteur V_in en panne': {
+          cur: 0.25,
+          foul: 5,
+          dens: 12,
+          temp: 19,
+          sat: 96,
+          ph: 8.05,
+          faults: { vin: 'dead' },
+        },
+      };
+      const scenEl = document.getElementById('scen');
+      for (const name in SCEN) {
+        const b = document.createElement('button');
+        b.className = 'small';
+        b.textContent = name;
+        b.onclick = () => {
+          const s = SCEN[name];
+          for (const k in s) if (k in P) setP(k, s[k]);
+          document.getElementById('tide').checked = s.tide !== false;
+          for (const id in SENS) {
+            SENS[id].fault = s.faults[id] || 'ok';
+            SENS[id].override = false;
+            refreshSensorUI(id);
+          }
+          sim.doIn = null;
+          resetMem();
+          if (espOK) send('RESET');
+          log('scénario → ' + name);
+        };
+        scenEl.appendChild(b);
+      }
+
+      // speed: 1 real second = N simulated seconds
+      const SPEEDS = [1, 10, 60, 300, 900];
+      let simSpeed = 300;
+      const spd = document.getElementById('spd');
+      const spdShow = () => {
+        simSpeed = SPEEDS[+spd.value];
+        document.getElementById('spdv').textContent =
+          `1 s = ${simSpeed >= 60 ? simSpeed / 60 + ' min' : simSpeed + ' s'}`;
+      };
+      spd.addEventListener('input', spdShow);
+      spdShow();
+
+      const sim = { t: 0, doIn: null, truth: {} };
+      function stepPhysics(dt) {
+        // dt in simulated seconds
+        sim.t += dt;
+        if (document.getElementById('grow').checked && P.foul < 100)
+          setP('foul', Math.min(100, P.foul + (dt / 3600) * 2)); // +2 %/h (compressed)
+        const th = sim.t / 3600;
+        const tideF = document.getElementById('tide').checked
+          ? 0.55 + 0.45 * Math.abs(Math.sin((2 * Math.PI * th) / 12.42))
+          : 1;
+        const v = P.cur * tideF;
+        const snEff = P.sn0 + (P.foul / 100) * (0.8 - P.sn0);
+        const r0 = rLoland(P.sn0),
+          r = rLoland(snEff),
+          loss = 1 - r / r0;
+        const vin = r * v;
+        const doOut = (P.sat / 100) * doSat(P.temp, P.sal);
+        if (sim.doIn === null) sim.doIn = doOut * 0.93;
+        const q = ETA * Math.max(vin, VDIFF) * AFRONT,
+          tau = VCAGE / q;
+        let cons =
+          ((P.dens * mo2(P.temp, document.getElementById('feed').checked)) / 3.6e6) *
+          Math.min(1, Math.max(0.2, sim.doIn / 2));
+        const ceq = doOut - cons * tau;
+        sim.doIn = Math.max(0.3, ceq + (sim.doIn - ceq) * Math.exp(-dt / tau));
+        const phIn = P.ph - 0.06 * Math.max(0, doOut - sim.doIn);
+        const satIn = (100 * sim.doIn) / doSat(P.temp, P.sal);
+        sim.truth = { v, vin, snEff, loss, doOut, doIn: sim.doIn, phIn, satIn, satOut: P.sat, tau };
+      }
+
+      // virtual sensors
+      const SENS = {
+        vout: { name: 'Débitmètre EXTÉRIEUR (V_out)', unit: 'm/s', min: 0, max: 1.2, step: 0.01, dec: 3 },
+        vin: { name: 'Débitmètre INTÉRIEUR, fond (V_in)', unit: 'm/s', min: 0, max: 1.2, step: 0.01, dec: 3 },
+        do: { name: 'O₂ dissous intérieur', unit: 'mg/L', min: 0, max: 20, step: 0.05, dec: 2 },
+        temp: { name: 'Température de l’eau', unit: '°C', min: 5, max: 35, step: 0.1, dec: 2 },
+        sal: { name: 'Salinité (conductivité)', unit: 'psu', min: 30, max: 40, step: 0.1, dec: 2 },
+        ph: { name: 'pH intérieur', unit: '', min: 5, max: 10.5, step: 0.01, dec: 3 },
+      };
+      for (const id in SENS)
+        Object.assign(SENS[id], { override: false, manual: 0, fault: 'ok', stuck: null, value: 0 });
+      const sensEl = document.getElementById('sensors');
+      for (const id in SENS) {
+        const s = SENS[id];
+        const d = document.createElement('div');
+        d.className = 'sens';
+        d.innerHTML = `<span class="n">${s.name}</span><span class="val" id="sv_${id}">—</span>
+  <div class="opts"><select id="sf_${id}"><option value="ok">fonctionne</option><option value="dead">en panne (lit 0)</option><option value="stuck">bloqué</option><option value="drift">dérive</option></select>
+  <label><input type="checkbox" id="so_${id}"> réglage manuel</label><input type="range" id="sm_${id}" min="${s.min}" max="${s.max}" step="${s.step}" disabled></div>`;
+        sensEl.appendChild(d);
+        document.getElementById('sf_' + id).onchange = (e) => {
+          s.fault = e.target.value;
+          s.stuck = null;
+          s.driftT = 0;
+        };
+        document.getElementById('so_' + id).onchange = (e) => {
+          s.override = e.target.checked;
+          s.manual = s.value;
+          refreshSensorUI(id);
+        };
+        document.getElementById('sm_' + id).oninput = (e) => {
+          s.manual = +e.target.value;
+        };
+      }
+      function refreshSensorUI(id) {
+        const s = SENS[id];
+        document.getElementById('sf_' + id).value = s.fault;
+        document.getElementById('so_' + id).checked = s.override;
+        const m = document.getElementById('sm_' + id);
+        m.disabled = !s.override;
+        m.value = s.manual;
+      }
+      function readSensors() {
+        const T = sim.truth;
+        const cur = (x) => {
+          let y = x * (1 + 0.03 * gauss()) + 0.01 * gauss();
+          if (x < 0.02) y = 0;
+          return Math.max(0, y);
+        };
+        const raw = {
+          vout: cur(T.v),
+          vin: cur(T.vin),
+          do: T.doIn + 0.1 * gauss(),
+          temp: P.temp + 0.1 * gauss(),
+          sal: P.sal + 0.15 * gauss(),
+          ph: T.phIn + 0.02 * gauss(),
+        };
+        for (const id in SENS) {
+          const s = SENS[id];
+          let v = raw[id];
+          if (s.override) v = s.manual;
+          if (s.fault === 'dead') v = 0;
+          if (s.fault === 'stuck') {
+            if (s.stuck === null) s.stuck = v;
+            v = s.stuck;
+          }
+          if (s.fault === 'drift') {
+            s.driftT = (s.driftT || 0) + 1;
+            v = v + (id === 'ph' ? 0.01 : id === 'do' ? 0.06 : 0.02) * s.driftT;
+          }
+          s.value = Math.max(s.min, Math.min(s.max, v));
+          document.getElementById('sv_' + id).textContent = s.value.toFixed(s.dec) + ' ' + s.unit;
+          if (s.override) document.getElementById('sm_' + id).value = s.manual;
+        }
+        return SENS;
+      }
+
+      // same logic as the ESP32 (cage_logic.h + tree), used when no board is plugged in
+      const vesp = { r0: rLoland(0.22), lossEma: 0, shown: 0, cand: -1, cnt: 0 };
+      function features(st, vo, vi, dO, t, sal, ph) {
+        if (vo >= MODEL.v_min_valid && vi > 0) {
+          let ln = 1 - vi / vo / st.r0;
+          ln = Math.max(-0.5, Math.min(1, ln));
+          st.lossEma = (1 - MODEL.ema_a) * st.lossEma + MODEL.ema_a * ln;
+        }
+        const sat = (100 * dO) / doSat(t, sal);
+        const mm = (vo >= 0.08 && vi === 0) || (vi >= 0.08 && vo === 0) ? 1 : 0;
+        const rf = ph < 6.5 || ph > 9.5 || dO > 16 || t < 0 || t > 40 || sal < 20 || sal > 45 ? 1 : 0;
+        return [vo, vi, st.lossEma, dO, sat, t, sal, ph, mm, rf];
+      }
+      // Stability rule - identical to stabilize() in cage_logic.h on the ESP32
+      function stabilize(s, raw) {
+        if (s.shown === 2 && (raw === 1 || raw === 0) && Math.fround(s.lossEma) >= Math.fround(0.38)) raw = 2;
+        if (s.shown === 1 && raw === 0 && Math.fround(s.lossEma) >= Math.fround(0.15)) raw = 1;
+        if (raw === s.shown) {
+          s.cand = -1;
+          s.cnt = 0;
+          return raw;
+        }
+        const need = raw <= 2 && s.shown <= 2 ? 3 : 1;
+        if (raw === s.cand) s.cnt++;
+        else {
+          s.cand = raw;
+          s.cnt = 1;
+        }
+        if (s.cnt >= need) {
+          s.shown = raw;
+          s.cand = -1;
+          s.cnt = 0;
+        }
+        return s.shown;
+      }
+      function resetMem() {
+        vesp.lossEma = 0;
+        vesp.shown = 0;
+        vesp.cand = -1;
+        vesp.cnt = 0;
+      }
+      function decide(x) {
+        const b = predict(x);
+        b.raw = b.code;
+        b.code = stabilize(vesp, b.raw);
+        return b;
+      }
+      function predict(x) {
+        let i = 0;
+        const f32 = new Float32Array(1);
+        for (;;) {
+          const [f, th, l, r] = MODEL.nodes[i];
+          if (f < 0) return { code: l, conf: th };
+          f32[0] = x[f];
+          const xv = f32[0];
+          f32[0] = th;
+          i = xv <= f32[0] ? l : r;
+        }
+      }
+
+      // Web Serial link to the ESP32
+      let port = null,
+        writer = null,
+        espOK = false;
+      const pending = new Map();
+      let seq = 0,
+        agree = 0,
+        compared = 0;
+      const logEl = document.getElementById('log');
+      const logLines = [];
+      function log(s) {
+        logLines.push(s);
+        if (logLines.length > 80) logLines.shift();
+        logEl.textContent = logLines.join('\n');
+        logEl.scrollTop = 1e9;
+      }
+      async function connect() {
+        if (!('serial' in navigator)) {
+          log('Connexion USB : ouvrir cette page dans Chrome ou Edge.');
+          return;
+        }
+        try {
+          port = await navigator.serial.requestPort();
+          await port.open({ baudRate: 115200 });
+          const enc = new TextEncoderStream();
+          enc.readable.pipeTo(port.writable);
+          writer = enc.writable.getWriter();
+          const dec = new TextDecoderStream();
+          port.readable.pipeTo(dec.writable);
+          const reader = dec.readable.getReader();
+          log('port ouvert, attente de l’ESP32…');
+          document.getElementById('btnConnect').textContent = 'Déconnecter';
+          document.getElementById('btnTest').disabled = false;
+          setTimeout(() => {
+            send('HELLO');
+            sendR0();
+          }, 1500);
+          let buf = '';
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += value;
+            let k;
+            while ((k = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, k).trim();
+              buf = buf.slice(k + 1);
+              if (line) onLine(line);
+            }
+          }
+        } catch (e) {
+          log('série : ' + e.message);
+        }
+        setEsp(false);
+      }
+      function setEsp(on) {
+        espOK = on;
+        const p = document.getElementById('modePill');
+        p.className = 'pill ' + (on ? 'esp' : '');
+        p.textContent = on ? 'ESP32 connecté (USB)' : 'Mode démonstration';
+        if (!on) {
+          document.getElementById('btnConnect').textContent = 'Connecter l’ESP32 (USB)';
+        }
+      }
+      async function send(s) {
+        if (writer)
+          try {
+            await writer.write(s + '\n');
+          } catch (e) {
+            log('write: ' + e.message);
+          }
+      }
+      function sendR0() {
+        send('R0,' + vesp.r0.toFixed(4));
+      }
+      function onLine(line) {
+        let m;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          log('« ' + line);
+          return;
+        }
+        if (m.hello) {
+          setEsp(true);
+          log(
+            '« ESP32 prêt, r0=' +
+              m.r0 +
+              (m.wifi
+                ? ' · Wi-Fi téléphones : ' +
+                  m.wifi +
+                  (m.ip ? ' (rejoindre « MeshTwin », ouvrir http://' + m.ip + ')' : '')
+                : ''),
+          );
+          return;
+        }
+        if (m.test) {
+          log(`« auto-test sur la puce : ${m.pass}/${m.total} vecteurs de référence corrects`);
+          return;
+        }
+        if (m.seq !== undefined) {
+          const p = pending.get(m.seq);
+          pending.delete(m.seq);
+          if (p) {
+            compared++;
+            if (p.browser === m.code) agree++;
+            if (p.rp) rpRecord(STATES[m.code], p.rp);
+            showResult(
+              {
+                code: m.code,
+                conf: m.conf,
+                loss: m.loss,
+                sat: m.sat,
+                us: m.us,
+                rtt: performance.now() - p.t0,
+              },
+              'esp',
+            );
+          }
+          if (m.seq % 10 === 0) log('« ' + line);
+        }
+      }
+      document.getElementById('btnConnect').onclick = async () => {
+        if (port) {
+          try {
+            await port.close();
+          } catch {}
+          port = null;
+          writer = null;
+          setEsp(false);
+          log('déconnecté');
+        } else connect();
+      };
+      document.getElementById('btnTest').onclick = () => send('TEST');
+      function autoR0() {
+        vesp.r0 = rLoland(P.sn0);
+        resetMem();
+        document.getElementById('r0v').textContent = 'r₀ = ' + vesp.r0.toFixed(3);
+        if (espOK) {
+          sendR0();
+          send('RESET');
+        }
+      }
+      document.getElementById('btnCal').onclick = () => {
+        const s = readSensors();
+        if (s.vout.value < 0.05) {
+          log('Il faut du courant (V_out ≥ 0,05 m/s) pour calibrer.');
+          return;
+        }
+        vesp.r0 = s.vin.value / s.vout.value;
+        resetMem();
+        document.getElementById('r0v').textContent = 'r₀ = ' + vesp.r0.toFixed(3) + ' (mesuré)';
+        if (espOK) {
+          sendR0();
+          send('RESET');
+        }
+        log('r0 calibré = ' + vesp.r0.toFixed(3));
+      };
+
+      // main loop: physics + sensors + AI every 0.5 s
+      const hist = [];
+      function tick() {
+        if (RP.on) return;
+        stepPhysics(0.5 * simSpeed);
+        const s = readSensors();
+        const x = features(
+          vesp,
+          s.vout.value,
+          s.vin.value,
+          s.do.value,
+          s.temp.value,
+          s.sal.value,
+          s.ph.value,
+        );
+        const b = decide(x);
+        seq++;
+        if (espOK) {
+          pending.set(seq, { t0: performance.now(), browser: b.code });
+          send(
+            `S,${seq},${s.vout.value.toFixed(3)},${s.vin.value.toFixed(3)},${s.do.value.toFixed(2)},${s.temp.value.toFixed(2)},${s.sal.value.toFixed(2)},${s.ph.value.toFixed(3)}`,
+          );
+          if (pending.size > 20) {
+            pending.clear();
+            log('L’ESP32 ne répond pas – vérifier le câble/port');
+          }
+        } else
+          showResult({ code: b.code, conf: b.conf, loss: x[2], sat: x[4], us: null, rtt: null }, 'browser');
+        const T = sim.truth;
+        hist.push({ vout: s.vout.value, vin: s.vin.value, loss: x[2], sat: x[4], satOut: T.satOut });
+        if (hist.length > 160) hist.shift();
+        drawCharts();
+        const h = Math.floor(sim.t / 3600),
+          mi = Math.floor(sim.t / 60) % 60;
+        document.getElementById('truthLine').textContent =
+          `Réalité cachée : solidité du filet ${T.snEff.toFixed(2)}, perte de débit réelle ${(100 * T.loss).toFixed(0)} %, O₂ réel ${T.satIn.toFixed(0)} % sat, renouvellement de l’eau ${(T.tau / 60).toFixed(0)} min · horloge ${h} h ${String(mi).padStart(2, '0')}`;
+      }
+      setInterval(tick, 500);
+
+      // dataset replay
+      const RP = { rows: null, i: 0, on: false, lastRun: null, timer: null, n: 0, ok: 0, py: 0, per: {} };
+      function parseCSV(txt) {
+        const L = txt.trim().split(/\r?\n/);
+        const h = L[0].split(',');
+        return L.slice(1).map((l) => {
+          const c = l.split(',');
+          const o = {};
+          h.forEach((k, j) => (o[k] = c[j]));
+          return o;
+        });
+      }
+      document.getElementById('rpFile').addEventListener('change', async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        RP.rows = parseCSV(await f.text());
+        const need = ['run', 'r0_clean', 'v_out', 'v_in', 'do_in', 'temp', 'sal', 'ph', 'true_state'];
+        const miss = need.filter((k) => !(k in RP.rows[0]));
+        if (miss.length) {
+          log('Colonnes manquantes dans le CSV : ' + miss.join(', '));
+          RP.rows = null;
+          return;
+        }
+        log(`jeu de données chargé : ${f.name}, ${RP.rows.length} lignes`);
+        document.getElementById('rpStart').disabled = false;
+        rpReset();
+        rpDraw();
+      });
+      function rpReset() {
+        Object.assign(RP, { i: 0, lastRun: null, n: 0, ok: 0, py: 0, per: {} });
+      }
+      function rpRecord(pred, info) {
+        RP.n++;
+        if (pred === info.truth) RP.ok++;
+        if (pred === info.py) RP.py++;
+        const p = RP.per[info.truth] || (RP.per[info.truth] = { n: 0, ok: 0 });
+        p.n++;
+        if (pred === info.truth) p.ok++;
+        rpDraw();
+      }
+      function rpDraw() {
+        const t = RP.rows ? RP.rows.length : 0;
+        document.getElementById('rpStats').innerHTML =
+          `<span>Lignes envoyées</span><b>${RP.i} / ${t}</b><span>IA = état réel</span><b>${RP.n ? ((100 * RP.ok) / RP.n).toFixed(1) + ' %' : '—'}</b>` +
+          '';
+        document.getElementById('rpTable').innerHTML =
+          '<tr><td style="color:var(--mut)">État réel</td><td style="color:var(--mut);text-align:right">lignes</td><td style="color:var(--mut);text-align:right">détectés</td></tr>' +
+          STATES.filter((s) => RP.per[s])
+            .map(
+              (s) =>
+                `<tr><td>${FR[s]}</td><td style="text-align:right">${RP.per[s].n}</td><td style="text-align:right;color:${RP.per[s].ok / RP.per[s].n > 0.8 ? '#22c55e' : '#f59e0b'}">${((100 * RP.per[s].ok) / RP.per[s].n).toFixed(0)} %</td></tr>`,
+            )
+            .join('');
+      }
+      function rpStep() {
+        if (RP.i >= RP.rows.length) {
+          rpStopFn();
+          log(
+            `rejeu terminé : ${((100 * RP.ok) / Math.max(1, RP.n)).toFixed(1)} % correct sur ${RP.n} lignes`,
+          );
+          return;
+        }
+        const r = RP.rows[RP.i++];
+        const n = (k) => +r[k];
+        if (r.run !== RP.lastRun) {
+          RP.lastRun = r.run;
+          vesp.r0 = n('r0_clean');
+          resetMem();
+          if (espOK) {
+            sendR0();
+            send('RESET');
+          }
+        }
+        const vals = {
+          vout: n('v_out'),
+          vin: n('v_in'),
+          do: n('do_in'),
+          temp: n('temp'),
+          sal: n('sal'),
+          ph: n('ph'),
+        };
+        for (const id in vals) {
+          SENS[id].value = vals[id];
+          document.getElementById('sv_' + id).textContent =
+            vals[id].toFixed(SENS[id].dec) + ' ' + SENS[id].unit;
+        }
+        const x = features(vesp, vals.vout, vals.vin, vals.do, vals.temp, vals.sal, vals.ph);
+        const b = decide(x);
+        const info = { truth: r.true_state, py: r.python_shown || r.python_prediction || '' };
+        seq++;
+        if (espOK) {
+          pending.set(seq, { t0: performance.now(), browser: b.code, rp: info });
+          send(
+            `S,${seq},${vals.vout.toFixed(3)},${vals.vin.toFixed(3)},${vals.do.toFixed(2)},${vals.temp.toFixed(2)},${vals.sal.toFixed(2)},${vals.ph.toFixed(3)}`,
+          );
+        } else {
+          rpRecord(STATES[b.code], info);
+          showResult({ code: b.code, conf: b.conf, loss: x[2], sat: x[4], us: null, rtt: null }, 'browser');
+        }
+        hist.push({
+          vout: vals.vout,
+          vin: vals.vin,
+          loss: x[2],
+          sat: x[4],
+          satOut: +r.true_do_out ? (100 * n('true_do_out')) / doSat(vals.temp, vals.sal) : null,
+        });
+        if (hist.length > 160) hist.shift();
+        drawCharts();
+        document.getElementById('truthLine').textContent =
+          `Rejeu ligne ${RP.i} : état réel ${FR[r.true_state] || r.true_state}` +
+          (r.true_loss ? `, perte de débit réelle ${(100 * n('true_loss')).toFixed(0)} %` : '') +
+          (r.true_sat_in ? `, O₂ réel ${n('true_sat_in').toFixed(0)} % sat` : '') +
+          (r.events ? ` · événements : ${r.events}` : '');
+        if (r.true_fouling) P.foul = 100 * n('true_fouling');
+      }
+      function rpStopFn() {
+        RP.on = false;
+        clearInterval(RP.timer);
+        document.getElementById('rpStart').disabled = !RP.rows;
+        document.getElementById('rpStop').disabled = true;
+      }
+      document.getElementById('rpStart').onclick = () => {
+        if (!RP.rows) return;
+        if (RP.i >= RP.rows.length) rpReset();
+        RP.on = true;
+        pending.clear();
+        RP.timer = setInterval(rpStep, 1000 / +document.getElementById('rpRate').value);
+        document.getElementById('rpStart').disabled = true;
+        document.getElementById('rpStop').disabled = false;
+        log('rejeu démarré');
+      };
+      document.getElementById('rpStop').onclick = () => {
+        rpStopFn();
+        log('rejeu en pause à la ligne ' + RP.i);
+      };
+
+      const tl = document.getElementById('timeline');
+      let lastState = null;
+      function showResult(r, src) {
+        const name = STATES[r.code],
+          sev = SEV[name];
+        const card = document.getElementById('stateCard');
+        card.className = 'stateCard s-' + sev;
+        document.getElementById('stName').textContent = FR[name];
+        document.getElementById('stMeta').textContent = DESC[name];
+        document.getElementById('kvConf').textContent = (100 * r.conf).toFixed(0) + ' %';
+        document.getElementById('kvUs').textContent = r.us != null ? r.us + ' µs' : '—';
+        document.getElementById('kvLoss').textContent = (100 * r.loss).toFixed(1) + ' %';
+        document.getElementById('kvSat').textContent = r.sat.toFixed(1) + ' %';
+        document.getElementById('kvRtt').textContent = r.rtt != null ? r.rtt.toFixed(0) + ' ms' : '—';
+        const d = document.createElement('div');
+        d.style.background = SEVCOL[sev];
+        d.title = FR[name];
+        tl.appendChild(d);
+        while (tl.children.length > 120) tl.removeChild(tl.firstChild);
+        if (name !== lastState) {
+          log(`état → ${FR[name]}`);
+          lastState = name;
+        }
+        world.state = name;
+        pushPhones(r, src);
+      }
+      // phones via the laptop server (tools/phone_server.py): only when this page is served over plain http
+      const RELAY = location.protocol === 'http:';
+      const phoneHist = [];
+      let pushN = 0;
+      function pushPhones(r, src) {
+        if (!RELAY) return;
+        phoneHist.push(r.code);
+        if (phoneHist.length > 40) phoneHist.shift();
+        pushN++;
+        const s = SENS;
+        fetch('/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            state: STATES[r.code],
+            conf: r.conf,
+            loss: r.loss,
+            sat: r.sat,
+            us: r.us ?? 0,
+            n: pushN,
+            v_out: s.vout.value,
+            v_in: s.vin.value,
+            do: s.do.value,
+            temp: s.temp.value,
+            sal: s.sal.value,
+            ph: s.ph.value,
+            hist: phoneHist,
+            src: 'MeshTwin (via le PC)',
+          }),
+        }).catch(() => {});
+      }
+      const DESC = {
+        NORMAL: 'Renouvellement de l’eau et oxygène corrects',
+        FOULING_WARN: 'Le filet se colmate : prévoir un nettoyage',
+        FOULING_CRIT: 'Filet fortement colmaté : nettoyer maintenant',
+        LOW_DO: 'O₂ sous 70 % de saturation : réduire le nourrissage, surveiller',
+        HYPOXIA: 'O₂ sous 45 % de saturation : arrêter le nourrissage, aérer',
+        STRONG_CURRENT: 'Courant fort : risque de déformation du filet et de fatigue des poissons',
+        THERMAL_STRESS: 'Température hors de la zone de confort du bar',
+        SENSOR_FAULT: 'Un capteur donne des valeurs impossibles : le vérifier',
+      };
+
+      // charts
+      function chart(id, series, ymax, lines) {
+        const c = document.getElementById(id);
+        const w = c.clientWidth,
+          h = c.clientHeight;
+        if (c.width !== w) {
+          c.width = w;
+          c.height = h;
+        }
+        const g = c.getContext('2d');
+        g.clearRect(0, 0, w, h);
+        g.strokeStyle = '#1e4560';
+        g.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+          g.beginPath();
+          g.moveTo(0, (h * i) / 4);
+          g.lineTo(w, (h * i) / 4);
+          g.stroke();
+        }
+        for (const L of lines || []) {
+          g.strokeStyle = '#ef4444';
+          g.setLineDash([4, 4]);
+          g.beginPath();
+          const y = h - (L / ymax) * h;
+          g.moveTo(0, y);
+          g.lineTo(w, y);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        for (const [key, col, scale] of series) {
+          g.strokeStyle = col;
+          g.lineWidth = 1.6;
+          g.beginPath();
+          hist.forEach((p, i) => {
+            const x = (i / (160 - 1)) * w,
+              y = h - Math.min(1, (p[key] * (scale || 1)) / ymax) * h;
+            i ? g.lineTo(x, y) : g.moveTo(x, y);
+          });
+          g.stroke();
+        }
+        g.fillStyle = '#8fb0c6';
+        g.font = '10px system-ui';
+        g.fillText(ymax.toString(), 3, 10);
+      }
+      function drawCharts() {
+        const vmax = Math.max(0.3, ...hist.map((p) => p.vout)) * 1.1;
+        chart(
+          'c1',
+          [
+            ['vout', '#38bdf8'],
+            ['vin', '#f472b6'],
+            ['loss', '#facc15', vmax],
+          ],
+          +vmax.toFixed(2),
+        );
+        chart(
+          'c2',
+          [
+            ['sat', '#22c55e'],
+            ['satOut', '#94a3b8'],
+          ],
+          120,
+          [45, 70],
+        );
+      }
+
+      // 3D world
+      const view = document.getElementById('view');
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+      view.appendChild(renderer.domElement);
+      const labelR = new CSS2DRenderer();
+      labelR.domElement.style.position = 'absolute';
+      labelR.domElement.style.top = '0';
+      labelR.domElement.style.pointerEvents = 'none';
+      view.appendChild(labelR.domElement);
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x05283f);
+      scene.fog = new THREE.Fog(0x05283f, 35, 90);
+      const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 300);
+      cam.position.set(26, 10, 28);
+      const ctr = new OrbitControls(cam, renderer.domElement);
+      ctr.target.set(0, -4, 0);
+      ctr.enableDamping = true;
+      scene.add(new THREE.HemisphereLight(0xbfe9ff, 0x0a2030, 1.1));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+      sun.position.set(10, 30, 10);
+      scene.add(sun);
+      // sea surface + floor
+      const surf = new THREE.Mesh(
+        new THREE.PlaneGeometry(140, 140, 1, 1),
+        new THREE.MeshPhongMaterial({
+          color: 0x2a7fb0,
+          transparent: true,
+          opacity: 0.25,
+          side: THREE.DoubleSide,
+        }),
+      );
+      surf.rotation.x = -Math.PI / 2;
+      scene.add(surf);
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(140, 140),
+        new THREE.MeshLambertMaterial({ color: 0x2b3d3a }),
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -18;
+      scene.add(floor);
+      // cage
+      const cage = new THREE.Group();
+      scene.add(cage);
+      const floatRing = new THREE.Mesh(
+        new THREE.TorusGeometry(10.3, 0.35, 12, 64),
+        new THREE.MeshPhongMaterial({ color: 0x1f2937 }),
+      );
+      floatRing.rotation.x = Math.PI / 2;
+      cage.add(floatRing);
+      const rail = floatRing.clone();
+      rail.scale.set(1.05, 1.05, 0.6);
+      rail.position.y = 0.9;
+      cage.add(rail);
+      const sinker = new THREE.Mesh(
+        new THREE.TorusGeometry(10, 0.15, 8, 64),
+        new THREE.MeshPhongMaterial({ color: 0x111827 }),
+      );
+      sinker.rotation.x = Math.PI / 2;
+      sinker.position.y = -8;
+      cage.add(sinker);
+      const netWire = new THREE.Mesh(
+        new THREE.CylinderGeometry(10, 10, 8, 48, 10, true),
+        new THREE.MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.35 }),
+      );
+      netWire.position.y = -4;
+      cage.add(netWire);
+      const netSkin = new THREE.Mesh(
+        new THREE.CylinderGeometry(9.98, 9.98, 8, 48, 1, true),
+        new THREE.MeshPhongMaterial({
+          color: 0x6b8f3a,
+          transparent: true,
+          opacity: 0.0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      netSkin.position.y = -4;
+      cage.add(netSkin);
+      const netBottom = new THREE.Mesh(
+        new THREE.CircleGeometry(10, 48),
+        new THREE.MeshBasicMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.3 }),
+      );
+      netBottom.rotation.x = -Math.PI / 2;
+      netBottom.position.y = -8;
+      cage.add(netBottom);
+      // sensors + ESP box + cables
+      function label(text, obj, y = 1.0) {
+        const d = document.createElement('div');
+        d.className = 'lbl';
+        d.textContent = text;
+        const o = new CSS2DObject(d);
+        o.position.set(0, y, 0);
+        obj.add(o);
+        return d;
+      }
+      function sensor(color, pos, txt) {
+        const m = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 16, 12),
+          new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.6 }),
+        );
+        m.position.copy(pos);
+        scene.add(m);
+        return { m, lbl: label(txt, m) };
+      }
+      const sOut = sensor(0x38bdf8, new THREE.Vector3(-16, -5, 0), 'V_out');
+      const sIn = sensor(0xf472b6, new THREE.Vector3(3, -7.3, 0), 'V_in');
+      const sWQ = sensor(0x22c55e, new THREE.Vector3(-3, -4, 2), 'O₂ · T · pH · Sal');
+      const espBox = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 0.8, 1),
+        new THREE.MeshPhongMaterial({ color: 0x0f766e, emissive: 0x0f766e, emissiveIntensity: 0.3 }),
+      );
+      espBox.position.set(-10.3, 1.3, 0);
+      scene.add(espBox);
+      const espLbl = label('ESP32', espBox, 1.0);
+      function cable(pts) {
+        const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...p)));
+        scene.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xfbbf24 })));
+      }
+      cable([
+        [-10.3, 1, 0],
+        [-10.8, 0, 0],
+        [-13, -2, 0],
+        [-16, -5, 0],
+      ]);
+      cable([
+        [-10.3, 1, 0],
+        [-10.4, 0, 0.5],
+        [-10.4, -7.6, 0.5],
+        [-6, -7.8, 0.3],
+        [3, -7.3, 0],
+      ]);
+      cable([
+        [-10.3, 1, 0],
+        [-9.9, 0, 1],
+        [-6, -2, 1.6],
+        [-3, -4, 2],
+      ]);
+      // current particles
+      const NP = 900;
+      const pGeo = new THREE.BufferGeometry();
+      const pPos = new Float32Array(NP * 3),
+        pCol = new Float32Array(NP * 3);
+      for (let i = 0; i < NP; i++) {
+        pPos[i * 3] = -40 + Math.random() * 80;
+        pPos[i * 3 + 1] = -16 + Math.random() * 16;
+        pPos[i * 3 + 2] = -25 + Math.random() * 50;
+      }
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+      pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+      scene.add(
+        new THREE.Points(
+          pGeo,
+          new THREE.PointsMaterial({ size: 0.18, vertexColors: true, transparent: true, opacity: 0.85 }),
+        ),
+      );
+      // fish (instanced)
+      const NF = 140;
+      const fishGeo = new THREE.ConeGeometry(0.22, 0.9, 6);
+      fishGeo.rotateZ(-Math.PI / 2);
+      const fish = new THREE.InstancedMesh(fishGeo, new THREE.MeshPhongMaterial({ color: 0xc0c8d0 }), NF);
+      scene.add(fish);
+      const fishS = [...Array(NF)].map(() => ({
+        a: Math.random() * Math.PI * 2,
+        r: 3 + Math.random() * 6,
+        y: -1.5 - Math.random() * 6,
+        s: 0.6 + Math.random() * 0.5,
+      }));
+      const dummy = new THREE.Object3D();
+      const world = { state: 'NORMAL' };
+      let customModel = null;
+      const PROC = [floatRing, rail, sinker, netWire, netBottom];
+      let useBlender = false;
+      function setCage(blender) {
+        useBlender = blender && !!customModel;
+        if (customModel) customModel.visible = useBlender;
+        PROC.forEach((o) => (o.visible = !useBlender));
+        const b = document.getElementById('btnCage');
+        b.disabled = !customModel;
+        b.textContent = useBlender ? 'Afficher la cage intégrée' : 'Afficher le modèle Blender';
+      }
+      document.getElementById('btnCage').onclick = () => {
+        setCage(!useBlender);
+        log('vue de la cage → ' + (useBlender ? 'modèle Blender' : 'cage intégrée'));
+      };
+      function loadGlb(url, name) {
+        new GLTFLoader().load(
+          url,
+          (g) => {
+            if (customModel) scene.remove(customModel);
+            customModel = g.scene;
+            scene.add(customModel);
+            setCage(true);
+            log('Modèle Blender chargé : ' + name + ' (bascule avec le bouton de la cage, sans recharger)');
+          },
+          undefined,
+          (err) => {
+            if (url.startsWith('blob:')) log('erreur de chargement du modèle : ' + (err.message || err));
+          },
+        );
+      }
+      document.getElementById('glbFile').addEventListener('change', (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        loadGlb(URL.createObjectURL(f), f.name);
+        e.target.value = '';
+      });
+      if (location.protocol.startsWith('http'))
+        loadGlb('MeshTwin_Cage.glb', 'MeshTwin_Cage (créé dans Blender)');
+      function resize() {
+        const w = view.clientWidth,
+          h = view.clientHeight;
+        renderer.setSize(w, h);
+        labelR.setSize(w, h);
+        cam.aspect = w / h;
+        cam.updateProjectionMatrix();
+      }
+      addEventListener('resize', resize);
+      resize();
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, clock.getDelta());
+        const T = sim.truth;
+        if (!T.v && T.v !== 0) {
+          renderer.render(scene, cam);
+          return;
+        }
+        // particles: speed = V_out outside, V_in inside the net (visual speed ×12)
+        const col = new THREE.Color();
+        for (let i = 0; i < NP; i++) {
+          const x = pPos[i * 3],
+            y = pPos[i * 3 + 1],
+            z = pPos[i * 3 + 2];
+          const inside = x * x + z * z < 100 && y > -8;
+          const below = x * x + z * z < 100 && y <= -8 && y > -11;
+          const sp = inside ? T.vin : below ? T.v * (1 + 0.6 * T.loss) : T.v; // flow diverts under the cage as the net clogs
+          pPos[i * 3] += sp * 12 * dt;
+          if (pPos[i * 3] > 40) {
+            pPos[i * 3] = -40;
+            pPos[i * 3 + 1] = -16 + Math.random() * 16;
+            pPos[i * 3 + 2] = -25 + Math.random() * 50;
+          }
+          col.setHSL(0.6 - Math.min(0.6, sp * 0.9), 0.9, inside ? 0.6 : 0.5);
+          pCol[i * 3] = col.r;
+          pCol[i * 3 + 1] = col.g;
+          pCol[i * 3 + 2] = col.b;
+        }
+        pGeo.attributes.position.needsUpdate = true;
+        pGeo.attributes.color.needsUpdate = true;
+        // net appearance follows fouling
+        const f = P.foul / 100;
+        netSkin.material.opacity = 0.05 + 0.6 * f;
+        netSkin.material.color.setHSL(0.22 - 0.12 * f, 0.45, 0.35 - 0.15 * f);
+        netWire.material.color.setHSL(0.25 - 0.15 * f, 0.3 * f, 0.8 - 0.5 * f);
+        // fish: low O2 -> crowd near surface & slow; strong current -> pushed downstream
+        const lowO2 = T.satIn < 70,
+          hyp = T.satIn < 45,
+          push = Math.min(1, T.v / 0.8);
+        for (let i = 0; i < NF; i++) {
+          const s = fishS[i];
+          s.a += dt * s.s * (hyp ? 0.25 : lowO2 ? 0.5 : 1) * 0.6;
+          const ty = hyp ? -0.8 - Math.random() * 0.3 : lowO2 ? -1 - (i % 5) * 0.4 : s.y;
+          s.cy = s.cy === undefined ? s.y : s.cy + (ty - s.cy) * dt * 0.8;
+          const x = Math.cos(s.a) * s.r + push * 4,
+            z = Math.sin(s.a) * s.r;
+          dummy.position.set(Math.min(9.2, Math.max(-9.2, x)), s.cy, z);
+          dummy.rotation.set(0, -s.a - Math.PI / 2, 0);
+          dummy.updateMatrix();
+          fish.setMatrixAt(i, dummy.matrix);
+        }
+        fish.instanceMatrix.needsUpdate = true;
+        // labels
+        sOut.lbl.textContent = `V_out ${SENS.vout.value.toFixed(2)} m/s`;
+        sIn.lbl.textContent = `V_in ${SENS.vin.value.toFixed(2)} m/s`;
+        sWQ.lbl.textContent = `O₂ ${SENS.do.value.toFixed(1)} mg/L · ${SENS.temp.value.toFixed(1)} °C · pH ${SENS.ph.value.toFixed(2)}`;
+        const sev = SEV[world.state];
+        espLbl.textContent = 'ESP32 · ' + FR[world.state];
+        espLbl.style.borderColor = SEVCOL[sev];
+        espLbl.style.color = SEVCOL[sev];
+        espBox.material.emissive.set(SEVCOL[sev]);
+        [sOut, sIn].forEach((s, k) => {
+          const id = k ? 'vin' : 'vout';
+          s.m.material.emissiveIntensity =
+            SENS[id].fault !== 'ok' ? (Math.sin(performance.now() / 120) > 0 ? 1 : 0.05) : 0.6;
+        });
+        ctr.update();
+        renderer.render(scene, cam);
+        labelR.render(scene, cam);
+      }
+      animate();
+      READY = true;
+      autoR0();
+    </script>
+  </body>
+</html>

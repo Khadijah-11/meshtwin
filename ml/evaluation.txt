@@ -1,0 +1,28 @@
+Scores are accuracy / macro F1 on held-out simulated episodes.
+
+1. Tree against the hand-written rule
+split 0                          tree 0.919 / 0.883   rule 0.926 / 0.879
+split 1                          tree 0.925 / 0.916   rule 0.929 / 0.903
+split 2                          tree 0.918 / 0.865   rule 0.921 / 0.894
+split 3                          tree 0.906 / 0.847   rule 0.919 / 0.918
+split 4                          tree 0.926 / 0.848   rule 0.927 / 0.899
+mean                             tree 0.919 / 0.872   rule 0.924 / 0.899
+
+2. Tree with fewer inputs (split 0)
+6 raw sensors only               tree 0.723 / 0.714
+all 10 inputs                    tree 0.919 / 0.883
+without salinity and pH          tree 0.922 / 0.885
+without smoothed flow loss       tree 0.725 / 0.779
+without O2 saturation            tree 0.891 / 0.843
+without the two fault flags      tree 0.909 / 0.870
+
+3. Trained tree when the world does not match the training data
+clean-net calibration -10%       tree 0.891 / 0.855   rule 0.902 / 0.858
+clean-net calibration -5%        tree 0.913 / 0.876   rule 0.921 / 0.874
+clean-net calibration +5%        tree 0.904 / 0.877   rule 0.909 / 0.871
+clean-net calibration +10%       tree 0.866 / 0.859   rule 0.873 / 0.850
+sensor noise x2                  tree 0.814 / 0.791   rule 0.814 / 0.745
+sensor noise x3                  tree 0.730 / 0.706   rule 0.720 / 0.654
+new episodes, same settings      tree 0.909 / 0.839   rule 0.926 / 0.877
+half the water renewal           tree 0.926 / 0.793   rule 0.939 / 0.818
+denser nets                      tree 0.881 / 0.802   rule 0.889 / 0.847

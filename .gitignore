@@ -1,0 +1,11 @@
+# rebuilt by ml/generate_dataset.py
+data/cage_dataset.csv
+esp_results.csv
+__pycache__/
+.pytest_cache/
+.venv/
+.ipynb_checkpoints/
+
+# written by notebooks/bench_prototype.ipynb
+meshtwin_features.csv
+meshtwin_labeled.csv

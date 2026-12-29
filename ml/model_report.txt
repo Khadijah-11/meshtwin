@@ -1,0 +1,41 @@
+Test on 100 held-out simulated episodes (57600 samples)
+Accuracy: 0.919
+Tree: depth 10, 283 nodes
+
+                precision    recall  f1-score   support
+
+        NORMAL      0.960     0.930     0.945     22755
+  FOULING_WARN      0.703     0.869     0.777      6991
+  FOULING_CRIT      0.967     0.893     0.928     12453
+        LOW_DO      0.958     0.932     0.945     10769
+       HYPOXIA      0.931     0.987     0.958      3600
+STRONG_CURRENT      0.932     1.000     0.965       450
+THERMAL_STRESS      0.510     0.765     0.612        34
+  SENSOR_FAULT      0.899     0.976     0.936       548
+
+      accuracy                          0.919     57600
+     macro avg      0.857     0.919     0.883     57600
+  weighted avg      0.927     0.919     0.922     57600
+
+Confusion matrix (rows = truth):
+                NORMAL  FOULING_  FOULING_  LOW_DO  HYPOXIA  STRONG_C  THERMAL_  SENSOR_F
+NORMAL           21159      1368        27     158        0        25        14         4
+FOULING_WARN       663      6075       142      60        0         4         0        47
+FOULING_CRIT        45      1103     11119     173        0         4         0         9
+LOW_DO             162        96       201   10037      262         0        11         0
+HYPOXIA              0         0         0      47     3553         0         0         0
+STRONG_CURRENT       0         0         0       0        0       450         0         0
+THERMAL_STRESS       3         0         0       5        0         0        26         0
+SENSOR_FAULT         4         0         9       0        0         0         0       535
+
+Feature importance:
+  sat_pct       0.308
+  loss_ema      0.192
+  v_out         0.156
+  range_fault   0.153
+  temp          0.152
+  flow_mismatch 0.029
+  do_in         0.007
+  v_in          0.002
+  ph            0.001
+  sal           0.000
