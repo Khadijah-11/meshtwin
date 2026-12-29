@@ -59,6 +59,8 @@ The firmware logic, compiled on a PC, gives the same answer as Python on all 2,6
 2. Close the Serial Monitor, open the dashboard and click **Connecter l'ESP32 (USB)**.
 3. Click **Auto-test ESP**. The log should show 40/40.
 
+The last live run on a board was the hackathon version. This tidied sketch has only been checked on a PC, so if it does not compile or the auto-test does not show 40/40, please open an issue.
+
 Phones can join the `MeshTwin` Wi-Fi and open `http://192.168.4.1`. If Wi-Fi makes the board reset, run `python tools/phone_server.py` and use the laptop's hotspot.
 
 **Rebuild the data and the model.**
@@ -91,7 +93,7 @@ python -m pytest tests
 
 ## Credits
 
-Made by team AquaNexus. Data, model and ESP32 integration: [Khadija](https://github.com/Khadijah-11). The equations and values come from the papers listed in [docs/SOURCES.md](docs/SOURCES.md).
+Made by team AquaNexus. Embedded system (ESP32), data and AI model: [Khadija](https://github.com/Khadijah-11). The equations and values come from the papers listed in [docs/SOURCES.md](docs/SOURCES.md).
 
 ## License
 
